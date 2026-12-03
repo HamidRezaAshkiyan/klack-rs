@@ -67,6 +67,11 @@ pub fn run() {
                 tracing::warn!("tray setup failed: {}", err);
             }
 
+            // Start hidden in the menubar/tray when launched with --minimized (e.g. launch at login)
+            if std::env::args().any(|arg| arg == "--minimized") {
+                tray::hide_main_window(app.handle());
+            }
+
             // Global toggle shortcut
             let shortcut = state.config.read().toggle_shortcut.clone();
             if !shortcut.trim().is_empty() {
@@ -131,7 +136,7 @@ pub fn run() {
             // Keep running discreetly in the menubar/tray when the window is closed
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let _ = window.hide();
+                tray::hide_main_window(window.app_handle());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -149,6 +154,20 @@ pub fn run() {
             commands::get_permissions,
             commands::open_accessibility_settings,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Klack-rs");
+        .build(tauri::generate_context!())
+        .expect("error while building Klack-rs")
+        .run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows,
+                ..
+            } = event
+            {
+                if !has_visible_windows {
+                    tray::show_main_window(app_handle);
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app_handle, event);
+        });
 }
